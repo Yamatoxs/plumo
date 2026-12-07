@@ -14,7 +14,9 @@ Depois abra `http://localhost:4173` no navegador. O Plumo também pode ser hospe
 
 ## Dados
 
-Na primeira abertura, o app cria lançamentos de exemplo para preencher os gráficos. **Limpar dados de exemplo** remove esses lançamentos e recorrências, preservando as categorias e os limites. Use **Exportar JSON** para guardar um backup completo; **Importar JSON** substitui os dados locais pelos dados do arquivo escolhido. O CSV contém todos os lançamentos.
+O app começa vazio: não cria lançamentos, limites ou gastos recorrentes de demonstração. As categorias padrão ficam disponíveis com limites zerados, e você pode alterá-las ou criar as suas em Ajustes. Os dados ficam no `localStorage` do navegador e continuam após fechar ou atualizar a página. Use **Exportar JSON** para guardar um backup completo; **Importar JSON** substitui os dados locais pelos dados do arquivo escolhido. O CSV contém todos os lançamentos.
+
+Ao atualizar uma instalação antiga do Plumo, os lançamentos e recorrências marcados como demonstração são removidos. Lançamentos reais, categorias personalizadas e limites que você configurou são preservados.
 
 O cadastro de uma recorrência com lançamento automático cria o gasto quando o app for aberto no mês, após o dia de vencimento. Como o app é offline e não usa notificações em segundo plano, ele não executa tarefas enquanto estiver fechado.
 

@@ -35,38 +35,14 @@
     return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : NaN;
   }
   function category(idValue) { return state.categories.find((item) => item.id === idValue) || state.categories[0]; }
-  function dateFromOffset(daysBack) { const d = new Date(); d.setDate(d.getDate() - Math.min(daysBack, Math.max(0, d.getDate() - 1))); return localISO(d); }
-  function sampleTransaction(categoryId, title, amount, daysBack, fixed = false, recurringId = null) {
-    return { id: id("tx"), categoryId, title, amount, date: dateFromOffset(daysBack), fixed, recurringId, demo: true, createdAt: Date.now() - daysBack * 86400000 };
-  }
-  function previousMonthDate(day) { const d = new Date(); d.setMonth(d.getMonth() - 1, 1); d.setDate(Math.min(day, daysInMonth(monthKey(d)))); return localISO(d); }
   function baseState() {
     const cats = [
-      ["food", "Alimentação", "🥑", colors[0], 800], ["delivery", "Delivery", "🍲", colors[1], 320],
-      ["transport", "Transporte", "🚲", colors[3], 400], ["market", "Mercado", "🛒", colors[2], 900],
-      ["leisure", "Lazer", "🎟️", colors[4], 450], ["subs", "Assinaturas", "✦", colors[5], 180],
-      ["home", "Moradia", "⌂", colors[6], 1800], ["health", "Saúde", "+", colors[7], 300]
-    ].map(([idValue, name, icon, color, budget]) => ({ id: `cat-${idValue}`, name, icon, color, budget, demo: true }));
-    const recurrences = [
-      { id: "rec-rent", name: "Aluguel", amount: 1850, categoryId: "cat-home", dueDay: 5, automatic: true, active: true, demo: true },
-      { id: "rec-internet", name: "Internet", amount: 129.9, categoryId: "cat-home", dueDay: 10, automatic: true, active: true, demo: true },
-      { id: "rec-music", name: "Plano de música", amount: 34.9, categoryId: "cat-subs", dueDay: 15, automatic: false, active: true, demo: true }
-    ];
-    const transactions = [
-      sampleTransaction("cat-home", "Aluguel", 1850, 2, true, "rec-rent"),
-      sampleTransaction("cat-market", "Compras da semana", 500, 4), sampleTransaction("cat-market", "Feira do bairro", 372, 1),
-      sampleTransaction("cat-delivery", "Jantar em casa", 149, 5), sampleTransaction("cat-delivery", "Almoço", 159, 2), sampleTransaction("cat-delivery", "Café", 112, 0),
-      sampleTransaction("cat-food", "Restaurante", 280, 3), sampleTransaction("cat-food", "Padaria", 208, 0),
-      sampleTransaction("cat-transport", "Aplicativo de corrida", 95, 6), sampleTransaction("cat-transport", "Metrô", 120, 2),
-      sampleTransaction("cat-leisure", "Cinema", 160, 3), sampleTransaction("cat-leisure", "Livraria", 88, 0),
-      sampleTransaction("cat-subs", "Plano de música", 34.9, 4, true), sampleTransaction("cat-subs", "Armazenamento", 74.9, 1, true),
-      sampleTransaction("cat-health", "Farmácia", 75, 2)
-    ];
-    const lastMonth = [
-      ["cat-home", "Aluguel", 1850, 5], ["cat-food", "Restaurante", 310, 8], ["cat-delivery", "Delivery", 275, 12],
-      ["cat-market", "Mercado", 792, 16], ["cat-transport", "Transporte", 248, 21], ["cat-leisure", "Cinema", 112, 24], ["cat-subs", "Assinaturas", 109.8, 26]
-    ].map(([categoryId, title, amount, day], index) => ({ id: `demo-prev-${index}`, categoryId, title, amount, date: previousMonthDate(day), fixed: categoryId === "cat-home" || categoryId === "cat-subs", recurringId: null, demo: true, createdAt: Date.now() - (30 + day) * 86400000 }));
-    return { version: 1, monthlyLimit: 6500, categories: cats, recurring: recurrences, transactions: [...transactions, ...lastMonth] };
+      ["food", "Alimentação", "🥑", colors[0]], ["delivery", "Delivery", "🍲", colors[1]],
+      ["transport", "Transporte", "🚲", colors[3]], ["market", "Mercado", "🛒", colors[2]],
+      ["leisure", "Lazer", "🎟️", colors[4]], ["subs", "Assinaturas", "✦", colors[5]],
+      ["home", "Moradia", "⌂", colors[6]], ["health", "Saúde", "+", colors[7]]
+    ].map(([idValue, name, icon, color]) => ({ id: `cat-${idValue}`, name, icon, color, budget: 0, demo: false }));
+    return { version: 2, monthlyLimit: 0, monthlyLimitModified: false, categories: cats, recurring: [], transactions: [] };
   }
   function validDate(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -91,12 +67,37 @@
     });
     const monthlyLimit = Number(raw.monthlyLimit);
     if (!Number.isFinite(monthlyLimit) || monthlyLimit < 0) throw new Error("O limite mensal do arquivo é inválido.");
-    return { version: 1, monthlyLimit, categories, transactions, recurring };
+    return { version: Number(raw.version) || 1, monthlyLimit, monthlyLimitModified: Boolean(raw.monthlyLimitModified), categories, transactions, recurring };
+  }
+  function migrateState(loaded) {
+    const resetSeedLimit = loaded.monthlyLimit === 6500 && !loaded.monthlyLimitModified
+      && !loaded.transactions.some((tx) => !tx.demo)
+      && !loaded.recurring.some((r) => !r.demo);
+    const migrated = {
+      version: 2,
+      monthlyLimit: resetSeedLimit ? 0 : loaded.monthlyLimit,
+      monthlyLimitModified: loaded.monthlyLimitModified,
+      categories: loaded.categories.map((c) => c.demo ? { ...c, budget: 0, demo: false } : c),
+      transactions: loaded.transactions.filter((tx) => !tx.demo),
+      recurring: loaded.recurring.filter((r) => !r.demo)
+    };
+    const changed = loaded.version < 2 || resetSeedLimit
+      || loaded.categories.some((c) => c.demo)
+      || loaded.transactions.some((tx) => tx.demo)
+      || loaded.recurring.some((r) => r.demo);
+    return { state: migrated, changed };
   }
   function loadState() {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) return validateState(JSON.parse(stored));
+      if (stored) {
+        const migrated = migrateState(validateState(JSON.parse(stored)));
+        if (migrated.changed) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated.state)); }
+          catch { ui.volatile = true; }
+        }
+        return migrated.state;
+      }
     } catch (error) { console.warn("Não foi possível ler os dados locais do Plumo.", error); }
     const fresh = baseState();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh)); } catch { ui.volatile = true; }
@@ -170,22 +171,21 @@
     return `<div class="transaction-row">${categoryBadge(cat)}<div class="transaction-copy"><span class="transaction-name">${escapeHTML(tx.title || cat.name)}</span><span class="transaction-meta">${escapeHTML(dateLabel(tx.date))}${fixed}</span></div><span class="transaction-amount">${money(tx.amount)}</span>${canEdit ? `<button class="row-edit" data-action="edit-transaction" data-id="${escapeHTML(tx.id)}" aria-label="Editar ${escapeHTML(tx.title || cat.name)}">${icon("edit", 15)}</button>` : ""}</div>`;
   }
   function renderHome() {
-    const spent = totalForMonth(ui.month); const remaining = state.monthlyLimit - spent; const totals = categoryTotals(ui.month);
+    const spent = totalForMonth(ui.month); const hasLimit = state.monthlyLimit > 0; const remaining = hasLimit ? state.monthlyLimit - spent : 0; const totals = categoryTotals(ui.month);
     const now = new Date(); const todayMonth = monthKey(now); const remainingDays = ui.month === todayMonth ? Math.max(1, daysInMonth(ui.month) - now.getDate() + 1) : ui.month < todayMonth ? 1 : daysInMonth(ui.month);
-    const alerts = state.categories.map((c) => {
-      const value = totals[c.id] || 0;
-      return { category: c, spent: value, pct: c.budget > 0 ? value / c.budget * 100 : value > 0 ? Infinity : 0 };
-    }).filter((x) => x.pct >= 80).sort((a, b) => b.pct - a.pct);
+    const alerts = state.categories.map((c) => ({ category: c, spent: totals[c.id] || 0, pct: c.budget > 0 ? (totals[c.id] || 0) / c.budget * 100 : 0 })).filter((x) => x.pct >= 80).sort((a, b) => b.pct - a.pct);
     const latest = txForMonth(ui.month).slice(0, 5);
-    const dailyNote = ui.month === todayMonth
-      ? `Ritmo de hoje: até <strong>${money(Math.max(0, remaining) / remainingDays)}</strong> por dia disponível`
-      : `${ui.month < todayMonth ? "Fechamento" : "Planejamento"} do mês: <strong>${money(remaining)}</strong> disponível`;
-    return `${monthSwitch()}<article class="hero-card"><p class="eyebrow">Gastos do mês</p><p class="hero-amount">${money(spent)}</p><div class="hero-sub">de <strong>${money(state.monthlyLimit)}</strong> planejados</div><div class="hero-divider"></div><div class="hero-stats"><div><span class="hero-stat-label">Ainda disponível</span><strong class="hero-stat-value" style="color:${remaining < 0 ? "#ffb3a9" : "#fff"}">${money(remaining)}</strong></div><div><span class="hero-stat-label">Orçamento usado</span><strong class="hero-stat-value">${state.monthlyLimit ? Math.round(spent / state.monthlyLimit * 100) : spent ? "∞" : 0}%</strong></div></div><p class="daily-note">${dailyNote}</p></article>
+    const dailyNote = !hasLimit
+      ? "Defina um limite geral em Ajustes para acompanhar seu ritmo diário."
+      : ui.month === todayMonth
+        ? `Ritmo de hoje: até <strong>${money(Math.max(0, remaining) / remainingDays)}</strong> por dia disponível`
+        : `${ui.month < todayMonth ? "Fechamento" : "Planejamento"} do mês: <strong>${money(remaining)}</strong> disponível`;
+    return `${monthSwitch()}<article class="hero-card"><p class="eyebrow">Gastos do mês</p><p class="hero-amount">${money(spent)}</p><div class="hero-sub">${hasLimit ? `de <strong>${money(state.monthlyLimit)}</strong> planejados` : "sem limite mensal definido"}</div><div class="hero-divider"></div><div class="hero-stats"><div><span class="hero-stat-label">${hasLimit ? "Ainda disponível" : "Limite mensal"}</span><strong class="hero-stat-value" style="color:${remaining < 0 ? "#ffb3a9" : "#fff"}">${hasLimit ? money(remaining) : "Não definido"}</strong></div><div><span class="hero-stat-label">Orçamento usado</span><strong class="hero-stat-value">${hasLimit ? `${Math.round(spent / state.monthlyLimit * 100)}%` : "—"}</strong></div></div><p class="daily-note">${dailyNote}</p></article>
       ${sectionHeading("De olho no limite", "Categorias a partir de 80% do orçamento")}
       <div class="alert-list">${alerts.length ? alerts.slice(0, 4).map(({ category: cat, spent: value, pct }) => {
         const status = pctStatus(pct); const percent = Number.isFinite(pct) ? `${Math.round(pct)}%` : "Sem limite";
         return `<article class="alert-card card">${categoryBadge(cat)}<div><span class="alert-name">${escapeHTML(cat.name)}</span><span class="alert-meta">${escapeHTML(statusLabel(pct))} · ${money(cat.budget)}</span></div><div class="alert-right"><span class="alert-pct status-${status}">${percent}</span><span class="alert-spent">${money(value)}</span></div><div class="progress-track"><div class="progress-fill ${status}" style="width:${Math.min(100, pct)}%"></div></div></article>`;
-      }).join("") : `<div class="card neutral-note">Tudo equilibrado por aqui. Nenhuma categoria chegou a 80% do limite.</div>`}</div>
+      }).join("") : `<div class="card neutral-note">${state.categories.some((c) => c.budget > 0) ? "Tudo equilibrado por aqui. Nenhuma categoria chegou a 80% do limite." : "Os limites estão zerados. Defina seus orçamentos em Ajustes para receber alertas."}</div>`}</div>
       ${sectionHeading("Últimos lançamentos", "Os gastos mais recentes", `<button class="text-button" data-action="tab" data-tab="analysis">Ver histórico ${icon("arrow", 13)}</button>`)}
       <div class="card transaction-list">${latest.length ? latest.map((tx) => transactionRow(tx)).join("") : `<div class="empty-state"><strong>Nenhum gasto neste mês</strong><span>Toque no botão + para registrar seu primeiro lançamento.</span></div>`}</div>`;
   }
@@ -201,8 +201,10 @@
     const totals = categoryTotals(ui.month); const donut = donutStyle(totals); const previousKey = shiftMonth(ui.month, -1); const previous = categoryTotals(previousKey);
     const allCategories = state.categories.map((c) => ({ c, value: totals[c.id] || 0 })).sort((a, b) => b.value - a.value);
     const now = new Date(); const currentMonth = monthKey(now); const elapsed = ui.month < currentMonth ? 100 : ui.month > currentMonth ? 0 : Math.round(now.getDate() / daysInMonth(ui.month) * 100);
-    const spentPct = state.monthlyLimit ? Math.round(totalForMonth(ui.month) / state.monthlyLimit * 100) : (totalForMonth(ui.month) ? 100 : 0);
-    const rhythm = ui.month === currentMonth ? (spentPct > elapsed + 8 ? "Os gastos estão avançando mais rápido que os dias do mês." : "Seu ritmo de gastos está acompanhando o calendário.") : ui.month < currentMonth ? "Veja como o mês terminou em relação ao orçamento." : "Este mês ainda não começou.";
+    const spentPct = state.monthlyLimit > 0 ? Math.round(totalForMonth(ui.month) / state.monthlyLimit * 100) : null;
+    const rhythm = spentPct === null ? "Defina um limite geral em Ajustes para comparar seus gastos com o orçamento."
+      : ui.month === currentMonth ? (spentPct > elapsed + 8 ? "Os gastos estão avançando mais rápido que os dias do mês." : "Seu ritmo de gastos está acompanhando o calendário.")
+        : ui.month < currentMonth ? "Veja como o mês terminou em relação ao orçamento." : "Este mês ainda não começou.";
     const filtered = txForMonth(ui.month).filter((tx) => {
       const search = ui.filters.query.trim().toLocaleLowerCase("pt-BR");
       const matchesSearch = !search || `${tx.title} ${category(tx.categoryId).name}`.toLocaleLowerCase("pt-BR").includes(search);
@@ -212,7 +214,7 @@
       ${sectionHeading("Para onde foi", `${money(donut.total)} em ${donut.entries.length} categorias`)}
       <article class="card donut-layout"><div class="donut" style="${donut.style}"><div class="donut-hole"><strong>${money(donut.total)}</strong><span>total do mês</span></div></div><div class="legend">${donut.entries.length ? donut.entries.slice(0, 5).map(({ c, value }) => `<div class="legend-item"><i class="legend-dot" style="background:${c.color}"></i><span class="legend-name">${escapeHTML(c.name)}</span><strong class="legend-value">${Math.round(value / donut.total * 100)}%</strong></div>`).join("") : `<span class="legend-name">Sem gastos por enquanto</span>`}</div></article>
       ${sectionHeading("Ritmo do mês", "Dias decorridos x orçamento consumido")}
-      <article class="card analysis-card"><div class="rhythm-header"><strong>${spentPct > elapsed + 8 && ui.month === currentMonth ? "Atenção ao ritmo" : "Seu mês em perspectiva"}</strong><span>${spentPct}% do orçamento</span></div><div class="rhythm-bars"><div class="rhythm-row"><span>Mês decorrido</span><div class="rhythm-track"><i style="width:${elapsed}%"></i></div><b>${elapsed}%</b></div><div class="rhythm-row"><span>Já utilizado</span><div class="rhythm-track spent"><i style="width:${Math.min(100, spentPct)}%"></i></div><b>${spentPct}%</b></div></div><p class="rhythm-caption">${escapeHTML(rhythm)}</p></article>
+      <article class="card analysis-card"><div class="rhythm-header"><strong>${spentPct !== null && spentPct > elapsed + 8 && ui.month === currentMonth ? "Atenção ao ritmo" : "Seu mês em perspectiva"}</strong><span>${spentPct === null ? "Limite não definido" : `${spentPct}% do orçamento`}</span></div><div class="rhythm-bars"><div class="rhythm-row"><span>Mês decorrido</span><div class="rhythm-track"><i style="width:${elapsed}%"></i></div><b>${elapsed}%</b></div><div class="rhythm-row"><span>Já utilizado</span><div class="rhythm-track spent"><i style="width:${spentPct === null ? 0 : Math.min(100, spentPct)}%"></i></div><b>${spentPct === null ? "—" : `${spentPct}%`}</b></div></div><p class="rhythm-caption">${escapeHTML(rhythm)}</p></article>
       ${sectionHeading("Mês contra mês", `Gastos por categoria · ${escapeHTML(shortMonthLabel(previousKey))} vs. ${escapeHTML(shortMonthLabel(ui.month))}`)}
       <article class="card analysis-card compare-list">${allCategories.map(({ c, value }) => {
         const old = previous[c.id] || 0; const delta = old ? Math.round((value - old) / old * 100) : value ? null : 0;
@@ -238,7 +240,7 @@
       <article class="card settings-card"><div class="settings-card-head"><div><h2>Categorias e limites</h2><p>Veja e ajuste cada parte do seu orçamento.</p></div><button class="icon-button" data-action="add-category" aria-label="Nova categoria">${icon("plus", 16)}</button></div><div class="category-settings-list">${renderCategorySettings()}</div></article>
       <article class="card settings-card"><div class="settings-card-head"><div><h2>Gastos recorrentes</h2><p>Lance contas fixas uma vez ou automaticamente.</p></div><button class="icon-button" data-action="add-recurring" aria-label="Nova despesa recorrente">${icon("plus", 16)}</button></div><div class="recurring-list">${state.recurring.length ? renderRecurringSettings() : `<div class="neutral-note">Nenhum gasto recorrente cadastrado.</div>`}</div></article>
       <article class="card settings-card"><div class="settings-card-head"><div><h2>Backup dos seus dados</h2><p>Seus dados ficam só neste dispositivo.</p></div></div><div class="backup-actions"><button class="button secondary" data-action="export-json">${icon("download", 15)} Exportar JSON</button><button class="button secondary" data-action="export-csv">${icon("file", 15)} Exportar CSV</button><button class="button ghost" data-action="import-json">${icon("upload", 15)} Importar JSON</button><button class="button ghost" data-action="install">Instalar Plumo</button><input class="sr-only" id="import-file" type="file" accept="application/json,.json"/></div><p class="backup-note">O backup JSON inclui categorias, limites, lançamentos e despesas recorrentes. Você pode restaurá-lo em outro navegador.</p></article>
-      <div class="settings-foot"><span>Plumo · funciona offline</span><button class="danger-link" data-action="clear-demo">Limpar dados de exemplo</button></div>`;
+      <div class="settings-foot"><span>Plumo · seus dados ficam neste navegador</span></div>`;
   }
   function bottomNav() {
     return `<nav class="bottom-nav" aria-label="Navegação principal"><div class="nav-grid"><button class="nav-item ${ui.tab === "home" ? "active" : ""}" data-action="tab" data-tab="home" aria-current="${ui.tab === "home" ? "page" : "false"}">${icon("home", 19)}<span>Início</span></button><button class="nav-item ${ui.tab === "analysis" ? "active" : ""}" data-action="tab" data-tab="analysis" aria-current="${ui.tab === "analysis" ? "page" : "false"}">${icon("chart", 19)}<span>Análises</span></button><button class="nav-add" data-action="new-expense" aria-label="Adicionar gasto">${icon("plus", 21)}</button><button class="nav-item ${ui.tab === "settings" ? "active" : ""}" data-action="tab" data-tab="settings" aria-current="${ui.tab === "settings" ? "page" : "false"}">${icon("settings", 19)}<span>Ajustes</span></button></div></nav>`;
@@ -394,13 +396,6 @@
     if (action === "export-csv") return exportCSV();
     if (action === "import-json") return $("#import-file")?.click();
     if (action === "install") return installApp();
-    if (action === "clear-demo") {
-      const count = state.transactions.filter((tx) => tx.demo).length;
-      if (!count && !state.recurring.some((r) => r.demo)) return toast("Os dados de exemplo já foram removidos.");
-      if (!confirm("Remover lançamentos e gastos recorrentes de exemplo? Suas categorias e limites serão mantidos.")) return;
-      state.transactions = state.transactions.filter((tx) => !tx.demo); state.recurring = state.recurring.filter((r) => !r.demo);
-      persist(); render(); toast("Dados de exemplo removidos."); return;
-    }
   }
   function onSubmit(event) {
     const form = event.target;
@@ -411,7 +406,7 @@
     else if (formName === "limit-form") {
       event.preventDefault(); const value = parseMoney(new FormData(form).get("limit"));
       if (!Number.isFinite(value) || value < 0) return toast("Digite um limite mensal válido.");
-      state.monthlyLimit = value; persist(); render(); toast("Limite mensal atualizado.");
+      state.monthlyLimit = value; state.monthlyLimitModified = true; persist(); render(); toast("Limite mensal atualizado.");
     } else if (formName === "history-filters") {
       event.preventDefault(); const data = new FormData(form); ui.filters = { query: String(data.get("query") || ""), category: String(data.get("category") || "all"), type: String(data.get("type") || "all") }; render();
     }
